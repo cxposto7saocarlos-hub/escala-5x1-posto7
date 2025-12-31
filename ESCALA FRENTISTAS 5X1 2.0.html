@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Escala 5x1 – Rede Posto 7</title>
+
+<style>
+body{margin:0;font-family:Arial;background:#f2f4f7}
+header{
+ background:#fff;
+ border-bottom:2px solid #000;
+ padding:10px 20px;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+}
+button{
+ background:#2563eb;color:#fff;border:none;
+ padding:6px 12px;border-radius:6px;cursor:pointer
+}
+.container{padding:20px}
+h1{margin:0 0 6px}
+h2{margin:0 0 10px;font-size:18px}
+
+.dashboard{display:flex;gap:12px;margin-bottom:12px}
+.card{
+ flex:1;background:#fff;border:1px solid #000;
+ padding:10px;text-align:center;font-weight:bold
+}
+
+table{
+ border-collapse:collapse;width:100%;min-width:1600px;background:#fff
+}
+th,td{
+ border:1px solid #000;padding:4px;
+ font-size:12px;text-align:center
+}
+th{background:#eee}
+th.dom{background:#ffe5e5}
+th.feriado{background:#e5e7eb}
+td.folga{background:#ffdede;font-weight:bold}
+td.nome{text-align:left;font-weight:bold}
+
+tr.turma td{
+ background:#b00000;color:#fff;font-weight:bold;text-align:center
+}
+
+@media print{
+ header,.dashboard,.acoes{display:none}
+ table{page-break-inside:avoid}
+ tr{page-break-inside:avoid}
+ @page{size:A4 landscape;margin:6mm}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+ <strong>ESCALAS REDE POSTO 7</strong>
+ <div class="acoes">
+  <button onclick="addFuncionario()">+ Funcionário</button>
+  <button onclick="baixarArquivos()">📁 Arquivos</button>
+  <button onclick="window.print()">🖨️ Imprimir</button>
+ </div>
+</header>
+
+<div class="container">
+<h1 id="titulo"></h1>
+
+<!-- 🔒 ÚNICA ALTERAÇÃO: TÍTULO FIXO -->
+<h2>PISTA</h2>
+
+<div class="dashboard">
+ <div class="card">TRABALHANDO HOJE<br><span id="hoje">0</span></div>
+ <div class="card">TRABALHANDO AMANHÃ<br><span id="amanha">0</span></div>
+</div>
+
+<div style="overflow:auto">
+<table id="tabela"></table>
+</div>
+</div>
+
+<script>
+const STORAGE="escala5x1_posto7_finalissima";
+const STORAGE_ARQ="escala5x1_arquivos";
+
+const TURMAS={
+ "01":"MANHÃ – GASOLINA",
+ "02":"TARDE – GASOLINA",
+ "03":"MANHÃ – DIESEL",
+ "04":"TARDE – DIESEL",
+ "05":"NOITE"
+};
+
+const DIAS=["DOM","SEG","TER","QUA","QUI","SEX","SAB"];
+const FERIADOS=["01-01","21-04","01-05","07-09","12-10","02-11","15-11","25-12"];
+
+let db=JSON.parse(localStorage.getItem(STORAGE))||{funcionarios:[],mesRef:null};
+let arquivos=JSON.parse(localStorage.getItem(STORAGE_ARQ))||[];
+
+function salvar(){
+ localStorage.setItem(STORAGE,JSON.stringify(db));
+ localStorage.setItem(STORAGE_ARQ,JSON.stringify(arquivos));
+}
+
+function isFeriado(dt){
+ return FERIADOS.includes(
+  String(dt.getDate()).padStart(2,"0")+"-"+
+  String(dt.getMonth()+1).padStart(2,"0")
+ );
+}
+
+function isFolga(dt,base){
+ const diff=Math.floor((dt-base)/86400000);
+ return diff>=0 && diff%6===0;
+}
+
+function gerar(){
+ const hoje=new Date(); hoje.setHours(0,0,0,0);
+ const amanha=new Date(hoje); amanha.setDate(amanha.getDate()+1);
+
+ const mesAtual=`${hoje.getMonth()+1}/${hoje.getFullYear()}`;
+ if(db.mesRef && db.mesRef!==mesAtual){
+  salvarMesAnterior(db.mesRef);
+ }
+ db.mesRef=mesAtual;
+
+ const tabela=document.getElementById("tabela");
+ tabela.innerHTML="";
+
+ const mes=hoje.getMonth(), ano=hoje.getFullYear();
+ const diasMes=new Date(ano,mes+1,0).getDate();
+
+ document.getElementById("titulo").innerText=
+  `ESCALA 5X1 – ${String(mes+1).padStart(2,"0")}/${ano}`;
+
+ let h="<tr><th>NOME</th>";
+ for(let d=1;d<=diasMes;d++){
+  const dt=new Date(ano,mes,d);
+  h+=`<th class="${dt.getDay()==0?'dom':''} ${isFeriado(dt)?'feriado':''}">
+   ${DIAS[dt.getDay()]}<br>${d}</th>`;
+ }
+ h+="</tr>";
+ tabela.innerHTML+=h;
+
+ Object.entries(TURMAS).forEach(([cod,nome])=>{
+  tabela.innerHTML+=
+   `<tr class="turma"><td colspan="${diasMes+1}">${cod} – ${nome}</td></tr>`;
+
+  db.funcionarios.filter(f=>f.turma===cod).forEach(f=>{
+   let tr=`<tr><td class="nome">${f.nome}<br>
+    <select onchange="alterarFolga(${f.id},this.value)">
+     ${DIAS.map((d,i)=>`<option value="${i}" ${i==f.diaFolga?'selected':''}>${d}</option>`).join("")}
+    </select>
+   </td>`;
+
+   const base=new Date(f.base);
+
+   for(let d=1;d<=diasMes;d++){
+    const dt=new Date(ano,mes,d); dt.setHours(0,0,0,0);
+    const folga=isFolga(dt,base);
+    tr+=`<td class="${folga?'folga':''}">${folga?'F':''}</td>`;
+   }
+   tr+="</tr>";
+   tabela.innerHTML+=tr;
+  });
+ });
+
+ let cHoje=0, cAmanha=0;
+ db.funcionarios.forEach(f=>{
+  const base=new Date(f.base);
+  if(!isFolga(hoje,base)) cHoje++;
+  if(!isFolga(amanha,base)) cAmanha++;
+ });
+ document.getElementById("hoje").textContent=cHoje;
+ document.getElementById("amanha").textContent=cAmanha;
+
+ salvar();
+}
+
+function alterarFolga(id,dia){
+ const f=db.funcionarios.find(x=>x.id===id);
+ let base=new Date(new Date().getFullYear(),new Date().getMonth(),1);
+ while(base.getDay()!=dia)base.setDate(base.getDate()+1);
+ f.base=base.toISOString().slice(0,10);
+ f.diaFolga=parseInt(dia);
+ gerar();
+}
+
+function addFuncionario(){
+ const nome=prompt("Nome do funcionário"); if(!nome)return;
+ const cod=prompt("Código da turma:\n01 Manhã Gasolina\n02 Tarde Gasolina\n03 Manhã Diesel\n04 Tarde Diesel\n05 Noite");
+ if(!TURMAS[cod])return;
+ const dia=parseInt(prompt("Dia da folga (0=DOM … 6=SAB)"));
+ let base=new Date(new Date().getFullYear(),new Date().getMonth(),1);
+ while(base.getDay()!=dia)base.setDate(base.getDate()+1);
+
+ db.funcionarios.push({
+  id:Date.now(),nome,turma:cod,diaFolga:dia,
+  base:base.toISOString().slice(0,10)
+ });
+ gerar();
+}
+
+function salvarMesAnterior(ref){
+ let csv="Nome,Turma\n";
+ db.funcionarios.forEach(f=>{
+  csv+=`${f.nome},${TURMAS[f.turma]}\n`;
+ });
+ arquivos.push({ref,csv});
+}
+
+function baixarArquivos(){
+ if(!arquivos.length){alert("Nenhum arquivo salvo");return;}
+ arquivos.forEach(a=>{
+  const blob=new Blob([a.csv],{type:"application/vnd.ms-excel"});
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(blob);
+  link.download=`Escala_${a.ref}.xls`;
+  link.click();
+ });
+}
+
+gerar();
+</script>
+
+</body>
+</html>
